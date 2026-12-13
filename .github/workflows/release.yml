@@ -25,7 +25,7 @@ jobs:
       - run: npm ci
       - run: npm test
       # Opens/updates a "Version packages" PR from pending changesets; merging it publishes to GitHub Packages.
-      - uses: changesets/action@v1
+      - uses: changesets/action@v2
         with:
           version: npx changeset version
           publish: npx changeset publish
