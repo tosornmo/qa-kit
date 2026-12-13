@@ -83,8 +83,11 @@ test("Cobertura paths become repository-relative for coverage.py and coverlet st
   const pythonStyle = `<sources><source>${path.join(root, "src")}</source><source>/usr/lib/other</source></sources><class filename="a.py"/><class filename="b.py"/>`;
   assert.equal(relativeCobertura(pythonStyle, root),
     '<sources><source>.</source></sources><class filename="src/a.py"/><class filename="src/b.py"/>');
-  const coverletStyle = `<sources><source>/</source></sources><class filename="${path.join(root, "src", "Shop", "Cart.cs").slice(1)}"/>`;
-  assert.equal(relativeCobertura(coverletStyle, root), '<sources><source>.</source></sources><class filename="src/Shop/Cart.cs"/>');
+  const filename = path.join(root, "src", "Shop", "Cart.cs");
+  for (const name of [path.relative(path.parse(root).root, filename), filename]) {
+    const coverletStyle = `<sources><source>/</source></sources><class filename="${name}"/>`;
+    assert.equal(relativeCobertura(coverletStyle, root), '<sources><source>.</source></sources><class filename="src/Shop/Cart.cs"/>');
+  }
   const outside = '<sources><source>/elsewhere</source></sources><class filename="x.cs"/>';
   assert.equal(relativeCobertura(outside, root), outside);
 });

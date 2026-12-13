@@ -20,10 +20,11 @@ function tempProject(t, files = {}) {
 }
 
 test("a minimal config gets safe defaults rooted in the project", () => {
-  const config = normalizeConfig({ name: "My Shop" }, "/work/shop");
-  assert.equal(config.root, path.resolve("/work/shop"));
+  const root = path.resolve("/work/shop");
+  const config = normalizeConfig({ name: "My Shop" }, root);
+  assert.equal(config.root, root);
   assert.equal(config.sonar.projectKey, "my-shop");
-  assert.equal(config.stateDir, path.resolve("/work/shop/.qa-kit"));
+  assert.equal(config.stateDir, path.join(root, ".qa-kit"));
   assert.equal(config.zap, null);
   assert.equal(config.performance, null);
   assert.deepEqual(config.suites, []);
