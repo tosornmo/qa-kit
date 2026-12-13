@@ -19,6 +19,7 @@ export function scannerArgs(config) {
     "-e", "SONAR_HOST_URL=http://sonarqube:9000", "-e", "SONAR_TOKEN",
     SCANNER_IMAGE,
     `-Dsonar.projectKey=${config.sonar.projectKey}`, `-Dsonar.projectName=${config.sonar.projectName}`,
+    ...Object.entries(config.sonar.properties ?? {}).map(([key, value]) => `-D${key}=${Array.isArray(value) ? value.join(",") : value}`),
   ];
 }
 

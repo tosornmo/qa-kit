@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      allure: { patterns: ["allure*"] }
+      dev-tooling: { dependency-type: development }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+  # Keep the example projects on current framework versions so CI proves the kit against them.
+  - package-ecosystem: npm
+    directories: [/examples/express-api, /examples/api-only]
+    schedule: { interval: monthly }
+  - package-ecosystem: nuget
+    directory: /examples/dotnet-xunit
+    schedule: { interval: monthly }
+  - package-ecosystem: maven
+    directory: /examples/java-maven
+    schedule: { interval: monthly }

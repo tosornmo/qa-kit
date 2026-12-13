@@ -4,7 +4,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const CONFIG_FILES = ["qa.config.mjs", "qa.config.js"];
-const SUITE_TYPES = new Set(["node", "pytest", "playwright", "command"]);
+const SUITE_TYPES = new Set(["node", "pytest", "playwright", "dotnet", "maven", "gradle", "command"]);
+const REPORT_FORMATS = new Set(["junit", "trx"]);
+const SKIPPED_DIRECTORIES = new Set(["node_modules", ".git", ".venv"]);
 
 /** Identity helper that gives editors a single place to document the configuration shape. */
 export function defineConfig(config) {
@@ -41,6 +43,8 @@ export function normalizeConfig(input, root) {
     if (!SUITE_TYPES.has(suite.type)) fail(`${where}.type must be one of ${[...SUITE_TYPES].join(", ")}`);
     if (suite.type === "node" && (!Array.isArray(suite.files) || !suite.files.length)) fail(`${where}.files must list test globs`);
     if (suite.type === "command") command(suite, where);
+    if (suite.reports !== undefined && (!Array.isArray(suite.reports) || suite.reports.some((item) => typeof item !== "string"))) fail(`${where}.reports must be an array of globs`);
+    if (suite.format !== undefined && !REPORT_FORMATS.has(suite.format)) fail(`${where}.format must be junit or trx`);
     return { epic: suite.name, args: [], env: {}, ...suite };
   });
   if (new Set(suites.map((suite) => suite.name)).size !== suites.length) fail("suite names must be unique");
@@ -79,8 +83,10 @@ export function normalizeConfig(input, root) {
   }
 
   const coverage = {
-    dir: "coverage", node: null, python: null, e2e: null, ...(input.coverage ?? {}),
+    dir: "coverage", node: null, python: null, e2e: null, dotnet: null, commands: [], ...(input.coverage ?? {}),
   };
+  coverage.commands.forEach((step, index) => command(step, `coverage.commands[${index}]`));
+  if (sonar?.properties !== undefined && !isObject(sonar.properties)) fail("sonar.properties must be an object of sonar.* keys");
 
   const control = {
     port: Number(process.env.QA_CONTROL_PORT) || 5400, title: `${name} control panel`, links: [], ...(input.control ?? {}),
@@ -111,7 +117,8 @@ export async function loadConfig(root = process.cwd()) {
 
 /** Expands project-relative glob patterns in a stable order. */
 export function expandFiles(root, patterns) {
-  return [...new Set(patterns.flatMap((pattern) => globSync(pattern, { cwd: root })))].sort();
+  const exclude = (entry) => SKIPPED_DIRECTORIES.has(typeof entry === "string" ? path.basename(entry) : entry.name);
+  return [...new Set(patterns.flatMap((pattern) => globSync(pattern, { cwd: root, exclude })))].sort();
 }
 
 /** Resolves a package from the project first, then from qa-kit's own dependencies. */

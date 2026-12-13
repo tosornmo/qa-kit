@@ -61,7 +61,7 @@ async function main(argv) {
     case "coverage": {
       const { generateCoverage } = await import("../src/coverage.mjs");
       const reports = await generateCoverage(config, { e2e: !rest.includes("--unit-only") });
-      console.log(`Coverage reports: ${Object.values(reports).map((file) => path.relative(root, file)).join(", ") || "none configured"}`);
+      console.log(`Coverage reports: ${Object.values(reports).flat().map((file) => path.relative(root, file)).join(", ") || "none configured"}`);
       return 0;
     }
     case "sonar": {

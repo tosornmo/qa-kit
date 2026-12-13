@@ -4,10 +4,19 @@
   "description": "Reusable quality toolkit: unified Allure reporting, coverage for SonarQube, passive ZAP, network-emulated performance journeys and a local control dashboard.",
   "type": "module",
   "license": "UNLICENSED",
-  "repository": { "type": "git", "url": "git+https://github.com/tosornmo/qa-kit.git" },
-  "publishConfig": { "registry": "https://npm.pkg.github.com" },
-  "engines": { "node": ">=22" },
-  "bin": { "qa": "bin/qa.mjs" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tosornmo/qa-kit.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "qa": "bin/qa.mjs"
+  },
   "exports": {
     ".": "./src/index.mjs",
     "./api": "./src/api.mjs",
@@ -16,10 +25,17 @@
     "./node-reporter": "./src/allure-node-reporter.mjs",
     "./package.json": "./package.json"
   },
-  "files": ["bin/", "src/", "docker/", "README.md", "CHANGELOG.md"],
+  "files": [
+    "bin/",
+    "src/",
+    "docker/",
+    "README.md",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "pack:check": "npm pack --dry-run"
+    "pack:check": "npm pack --dry-run",
+    "verify:examples": "node scripts/verify-examples.mjs --coverage"
   },
   "dependencies": {
     "allure": "^3.33.0",
@@ -31,6 +47,7 @@
     "@playwright/test": "^1.50.0"
   },
   "devDependencies": {
+    "@changesets/cli": "^3.2.0",
     "@playwright/test": "^1.65.2"
   }
 }

@@ -1,0 +1,8 @@
+{
+  "name": "qa-kit-example-express-api",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node src/server.mjs", "test:all": "qa test", "test:coverage": "qa coverage" },
+  "dependencies": { "express": "^5.1.0" },
+  "devDependencies": { "@playwright/test": "^1.65.2" }
+}

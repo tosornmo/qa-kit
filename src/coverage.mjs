@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dotnetExecutable } from "./test-runner.mjs";
 import path from "node:path";
 import { expandFiles, resolvePackageRoot } from "./config.mjs";
 import { E2E_COVERAGE_ENV, e2eCoverageReport } from "./e2e-coverage.mjs";
@@ -14,10 +15,40 @@ export function relativeLcov(lcov, root) {
   });
 }
 
-function run(command, args, root, env = process.env) {
-  const result = spawnSync(command, args, { cwd: root, stdio: "inherit", env });
+function run(command, args, root, env = process.env, shell = false) {
+  const result = spawnSync(command, args, { cwd: root, stdio: "inherit", env, shell });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${path.basename(command)} ${args.slice(0, 2).join(" ")} failed (exit ${result.status ?? result.signal})`);
+}
+
+/**
+ * Makes Cobertura paths repository-relative for Sonar in Docker. Handles both styles: absolute <source> roots
+ * (coverage.py) and a "/" source with absolute filenames (coverlet). Symlinked roots such as macOS /var are resolved.
+ */
+export function relativeCobertura(xml, root) {
+  const roots = [...new Set([path.resolve(root), safeRealpath(root)])];
+  const inside = (file) => {
+    for (const base of roots) {
+      const relative = path.relative(base, file);
+      if (!relative.startsWith("..") && !path.isAbsolute(relative)) return relative.split(path.sep).join("/") || ".";
+    }
+    return null;
+  };
+  const sources = [...xml.matchAll(/<source>([^<]*)<\/source>/g)].map((match) => match[1].trim());
+  const filenames = [...xml.matchAll(/filename="([^"]*)"/g)].map((match) => match[1]);
+  const rewritten = new Map(filenames.map((name) => [name, sources.map((source) => inside(path.resolve(source || "/", name))).find(Boolean)]));
+  if (filenames.length && [...rewritten.values()].every(Boolean)) {
+    return xml.replace(/filename="([^"]*)"/g, (match, name) => `filename="${rewritten.get(name)}"`)
+      .replace(/<sources>[\s\S]*?<\/sources>/, "<sources><source>.</source></sources>");
+  }
+  return xml.replace(/<source>([^<]*)<\/source>/g, (element, source) => {
+    const relative = inside(path.resolve(source.trim()));
+    return relative ? `<source>${relative}</source>` : element;
+  });
+}
+
+function safeRealpath(file) {
+  try { return realpathSync(file); } catch { return path.resolve(file); }
 }
 
 /**
@@ -60,6 +91,29 @@ export async function generateCoverage(config, { e2e = true } = {}) {
     reports.e2eLcov = path.join(output, "e2e", "lcov.info");
     if (!existsSync(reports.e2eLcov)) throw new Error("E2E coverage produced no LCOV. Do the specs import test from @tosornmo/qa-kit/playwright?");
     writeFileSync(reports.e2eLcov, relativeLcov(readFileSync(reports.e2eLcov, "utf8"), root));
+  }
+
+  if (coverage.dotnet) {
+    // coverlet.collector (included in the default xunit/nunit/mstest templates) writes Cobertura per test project.
+    const raw = path.join(output, "dotnet-raw");
+    run(dotnetExecutable(), ["test", ...(coverage.dotnet.project ? [coverage.dotnet.project] : []), "--collect", "XPlat Code Coverage",
+      "--results-directory", raw, ...(coverage.dotnet.args ?? [])], root);
+    const files = expandFiles(output, ["dotnet-raw/**/coverage.cobertura.xml"]);
+    if (!files.length) throw new Error("dotnet test produced no coverage.cobertura.xml. Add the coverlet.collector package to the test project.");
+    mkdirSync(path.join(output, "dotnet"), { recursive: true });
+    reports.dotnet = files.map((file, index) => {
+      const target = path.join(output, "dotnet", `coverage-${index + 1}.cobertura.xml`);
+      writeFileSync(target, relativeCobertura(readFileSync(path.join(output, file), "utf8"), root));
+      return target;
+    });
+    rmSync(raw, { recursive: true, force: true });
+  }
+
+  for (const step of coverage.commands ?? []) {
+    run(step.command, step.args ?? [], root, { ...process.env, ...step.env }, step.shell);
+    const files = expandFiles(root, step.reports ?? []);
+    if (step.reports && !files.length) throw new Error(`${step.name ?? step.command} produced no coverage report matching ${step.reports.join(", ")}`);
+    reports[step.name ?? step.command] = files.map((file) => path.resolve(root, file));
   }
 
   if (python) {

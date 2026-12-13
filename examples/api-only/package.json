@@ -1,0 +1,7 @@
+{
+  "name": "qa-kit-example-api-only",
+  "private": true,
+  "type": "module",
+  "scripts": { "test:all": "qa test" },
+  "devDependencies": { "@playwright/test": "^1.65.2" }
+}

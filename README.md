@@ -44,7 +44,7 @@ All commands accept `--root <dir>`.
 
 | Key | Default | Description |
 |---|---|---|
-| `suites` | `[]` | `{ name, type: "node" \| "pytest" \| "playwright" \| "command", epic?, files?, args?, env?, command? }`. `node` needs `files` globs; `command` needs `command`. |
+| `suites` | `[]` | `{ name, type, epic?, files?, args?, env?, command?, project?, reports?, format? }`. See [Suite types](#suite-types). |
 | `services` | `{}` | Dashboard processes: `{ [kebab-name]: { label?, command, args?, env?, url? } }`. `url` is polled for readiness. |
 | `build` | none | `{ command, args? }` run by the dashboard's rebuild action. |
 | `python.venv` | `.venv` | Virtualenv used for pytest/coverage (`QA_PYTHON` overrides the interpreter). |
@@ -52,11 +52,40 @@ All commands accept `--root <dir>`.
 | `coverage.node` | none | `{ files, include?, exclude? }`. |
 | `coverage.python` | none | `{ rcfile?, args? }`. |
 | `coverage.e2e` | none | `{ sourceRoot, include?, args? }` – specs must import `test` from `@tosornmo/qa-kit/playwright`. |
-| `sonar` | `{ url: "http://127.0.0.1:9000", projectKey: <slug> }` | Also `network`, `stateDir`, `projectName`. `false` disables. |
+| `coverage.dotnet` | none | `{ project?, args? }` – `dotnet test --collect "XPlat Code Coverage"` (coverlet), copied to `coverage/dotnet/`. |
+| `coverage.commands` | `[]` | `[{ name, command, args?, env?, reports: [globs] }]` – any tool that writes LCOV/Cobertura/JaCoCo (e.g. `mvn verify`). |
+| `sonar` | `{ url: "http://127.0.0.1:9000", projectKey: <slug> }` | Also `network`, `stateDir`, `projectName`, `properties` (extra `-D` scanner settings). `false` disables. |
 | `zap` | none | `{ playwrightConfig, port: 8098, targetPort: 5191, requiredRequests: [{ method, path, bearer? }], cleanup? }`. |
 | `performance` | none | `{ journey, servers, apiPort: 8102, webPort: 5192, cleanup? }`. |
 | `control` | port 5400 | `{ port, title, links: [{ label, url }] }`. |
 | `stateDir` | `.qa-kit` | Locks and dashboard state. |
+
+### Suite types
+
+| Type | Runs | Results |
+|---|---|---|
+| `node` | `node --test <files>` | Allure node reporter |
+| `pytest` | `pytest` in `python.venv` | `allure-pytest` |
+| `playwright` | `playwright test` | `allure-playwright` |
+| `dotnet` | `dotnet test [project] --logger trx` (`QA_DOTNET` overrides the SDK path) | TRX imported to Allure |
+| `maven` | `./mvnw` or `mvn -B test` | Surefire JUnit XML imported |
+| `gradle` | `./gradlew` or `gradle test` | JUnit XML imported |
+| `command` | `command` + `args` | Optional `reports` globs + `format: "junit" \| "trx"` |
+
+Only reports written during the current run are imported, and a suite with `reports` fails if none were produced. Imported
+results are labelled with `framework` and `language` so mixed-stack projects stay readable in one Allure report.
+
+### Examples
+
+[`examples/`](./examples) contains small, runnable projects proving the kit on other stacks; `npm run verify:examples` packs the kit,
+installs it into a copy of each and checks test counts and coverage.
+
+| Example | Stack | Notes |
+|---|---|---|
+| `express-api` | Express 5, node:test, Playwright API tests | Node coverage, Sonar |
+| `api-only` | Any HTTP API (`API_BASE_URL`) | Playwright `request` only – no browser is launched |
+| `dotnet-xunit` | .NET 9, xUnit | TRX import + coverlet. The Docker Sonar scanner cannot analyse C#; use `dotnet-sonarscanner` for .NET Sonar |
+| `java-maven` | Java 17, JUnit 5, Maven | Surefire import + JaCoCo via `coverage.commands`, `sonar.properties` for binaries |
 
 ### Playwright evidence
 
@@ -74,7 +103,7 @@ test("count updates", async ({ page }) => {
 });
 ```
 
-The exported `test` collects browser coverage automatically when `QA_E2E_COVERAGE=1` (set by `qa coverage`).
+The exported `test` collects browser coverage for tests using `page` when `QA_E2E_COVERAGE=1` (set by `qa coverage`).
 
 ### ZAP
 
@@ -106,8 +135,18 @@ export const trackRequest = (path) => path.startsWith("/api/");
 ## Development
 
 ```sh
-npm test            # framework tests
-npm run pack:check  # verify published contents
+npm test                 # framework tests
+npm run pack:check       # verify published contents
+npm run verify:examples  # needs .NET 9 SDK, Java 17 and Maven on PATH
 ```
 
-Releases follow semver; see [CHANGELOG.md](./CHANGELOG.md).
+## Releasing
+
+Releases follow semver and are driven by [Changesets](https://github.com/changesets/changesets):
+
+1. Each PR that changes behaviour runs `npx changeset` and commits the generated file.
+2. On `main`, the **Release** workflow opens/updates a "Version packages" PR (bumps `package.json`, writes `CHANGELOG.md`).
+3. Merging that PR publishes `@tosornmo/qa-kit` to GitHub Packages with the workflow's `GITHUB_TOKEN`.
+
+CI (`.github/workflows/ci.yml`) runs the framework tests on Linux, macOS and Windows with Node 22 and 24, plus the example
+projects. Dependabot keeps the kit, actions and example stacks current.

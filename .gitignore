@@ -1,3 +1,8 @@
 node_modules/
 *.tgz
 .qa-kit/
+examples/**/bin/
+examples/**/obj/
+examples/**/target/
+examples/**/coverage/
+examples/**/package-lock.json

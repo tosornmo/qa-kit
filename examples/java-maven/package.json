@@ -1,0 +1,6 @@
+{
+  "name": "qa-kit-example-java-maven",
+  "private": true,
+  "type": "module",
+  "scripts": { "test:all": "qa test", "test:coverage": "qa coverage", "sonar:scan": "qa sonar scan" }
+}
