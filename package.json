@@ -1,0 +1,36 @@
+{
+  "name": "@tosornmo/qa-kit",
+  "version": "0.1.0",
+  "description": "Reusable quality toolkit: unified Allure reporting, coverage for SonarQube, passive ZAP, network-emulated performance journeys and a local control dashboard.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "repository": { "type": "git", "url": "git+https://github.com/tosornmo/qa-kit.git" },
+  "publishConfig": { "registry": "https://npm.pkg.github.com" },
+  "engines": { "node": ">=22" },
+  "bin": { "qa": "bin/qa.mjs" },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./api": "./src/api.mjs",
+    "./playwright": "./src/playwright/index.mjs",
+    "./vite": "./src/vite.mjs",
+    "./node-reporter": "./src/allure-node-reporter.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": ["bin/", "src/", "docker/", "README.md", "CHANGELOG.md"],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "pack:check": "npm pack --dry-run"
+  },
+  "dependencies": {
+    "allure": "^3.33.0",
+    "allure-js-commons": "^3.16.0",
+    "allure-playwright": "^3.16.0",
+    "monocart-coverage-reports": "^3.3.1"
+  },
+  "peerDependencies": {
+    "@playwright/test": "^1.50.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2"
+  }
+}

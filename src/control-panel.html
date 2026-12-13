@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>QA control panel</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #17283b; background: #f1f5f9; }
+    body { max-width: 1150px; margin: auto; padding: 32px 20px; }
+    h1 { margin-bottom: 6px; } p { color: #486078; }
+    nav, .actions { display: flex; gap: 12px; flex-wrap: wrap; margin: 22px 0; align-items: center; }
+    a { color: #075fb0; } button, select, input { font: inherit; padding: 10px 16px; border: 1px solid #bac9d8; border-radius: 7px; background: white; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: wait; } button:first-child { background: #075fb0; color: white; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap: 12px; }
+    article, section { background: white; padding: 18px; border: 1px solid #d5dfe9; border-radius: 10px; }
+    section { margin-top: 20px; } article h2 { font-size: 15px; margin: 0 0 12px; }
+    .state { font-weight: 650; } table { width: 100%; text-align: left; border-collapse: collapse; } td, th { padding: 10px; border-bottom: 1px solid #e3eaf1; }
+    pre { background: #102033; color: #d3e2ef; padding: 18px; height: 330px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+    #error { color: #a32020; white-space: pre-wrap; } #notice { min-height: 24px; } small { display: block; color: #486078; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1 id="title">QA control panel</h1>
+  <p>Local development services and test results.</p>
+  <nav>
+    <span id="links"></span>
+    <a id="report" href="/awesome/" target="_blank" rel="noopener">Allure report</a>
+    <a href="/dashboard/" target="_blank" rel="noopener">Allure dashboard</a>
+  </nav>
+  <div class="actions">
+    <button data-action="start">Start services</button>
+    <button data-action="stop">Stop services</button>
+    <button data-action="rebuild">Rebuild &amp; restart</button>
+    <button data-action="tests">Run all tests</button>
+  </div>
+  <p>Rebuild runs the configured build and restarts the services. Stop leaves this panel and reports available.</p>
+  <div id="notice" role="status"></div>
+  <div id="error" role="alert"></div>
+  <div id="services" class="cards"></div>
+  <section id="security-section">
+    <h2>Security scans</h2>
+    <p id="docker-status">Checking Docker availability...</p>
+    <div class="actions">
+      <button data-action="sonar-start" data-docker data-capability="sonar" disabled>Start SonarQube</button>
+      <button data-action="sonar-stop" data-docker data-capability="sonar" disabled>Stop SonarQube</button>
+      <button data-action="sonar-scan" data-docker data-capability="sonar" disabled>Run static analysis</button>
+      <button data-action="zap" data-docker data-capability="zap" disabled>Run passive ZAP</button>
+    </div>
+    <p id="sonar-status" data-capability="sonar">SonarQube: not checked</p>
+    <p id="zap-status" data-capability="zap">ZAP: no scan recorded</p>
+    <nav>
+      <a id="sonar-report" hidden target="_blank" rel="noopener">SonarQube dashboard</a>
+      <a id="zap-report" hidden target="_blank" rel="noopener">Latest ZAP report</a>
+    </nav>
+    <small>Security scans are opt-in, never part of Run all tests. On Windows, Docker actions remain unavailable until Docker's Linux engine is running. ZAP alerts and the SonarQube quality gate are reported separately from scan execution.</small>
+  </section>
+  <section id="performance-section">
+    <h2>Simulated network performance</h2>
+    <div class="actions">
+      <label for="performance-profile">Network profile</label>
+      <select id="performance-profile">
+        <option value="all">All profiles</option><option value="baseline">Baseline only</option>
+        <option value="constrained">Constrained + baseline</option><option value="slow">Slow + baseline</option>
+      </select>
+      <label for="performance-repeats">Samples per profile</label>
+      <input id="performance-repeats" type="number" min="3" max="20" step="1" required value="5">
+      <button data-action="performance">Run performance tests</button>
+    </div>
+    <p id="performance-status">No performance run recorded.</p>
+    <p id="performance-context"></p>
+    <a id="performance-report" hidden target="_blank" rel="noopener">Latest performance report and measurements</a>
+    <a href="/reports/awesome/" target="_blank" rel="noopener">Allure: Performance suite, evidence and graphs</a>
+    <table><thead><tr><th>Profile / journey</th><th>Samples</th><th>Median ms</th><th>p95 ms</th><th>Baseline delta ms</th></tr></thead><tbody id="performance-metrics"></tbody></table>
+    <small>Each completed run regenerates Allure; select the Performance epic and open Graphs and run summary for comparison, calibration and history graphs. Opt-in production-build browser tests; no Docker needed on macOS or Windows. Measures bandwidth and latency, not jitter or concurrent-user load. Timing is report-only; correctness failures fail the run. Small-sample p95 is exploratory.</small>
+  </section>
+  <section>
+    <h2>Latest test run</h2>
+    <p id="run">No test run recorded by this version yet.</p>
+    <table><thead><tr><th>Suite</th><th>Status</th><th>Results</th></tr></thead><tbody id="suites"></tbody></table>
+    <small>Results update between suites. The Allure links show the last generated report; refresh that tab after a run.</small>
+  </section>
+  <section>
+    <label for="source">Logs</label>
+    <select id="source"><option value="">All processes</option></select>
+    <pre id="logs" aria-label="Process logs"></pre>
+    <small>Shows the latest 300 output chunks for this panel session. Ctrl+C in the terminal closes the panel and its managed processes.</small>
+  </section>
+  <script>
+    const token = "__CONTROL_TOKEN__";
+    let activeToken = token;
+    const labels = { build: "Build", tests: "Test runner", performance: "Performance tests", "sonar-start": "SonarQube start", "sonar-stop": "SonarQube stop", "sonar-scan": "Static analysis", zap: "Passive ZAP" };
+    let latest;
+    let submitting = null;
+    let actionError = "";
+    const el = (tag, text) => { const node = document.createElement(tag); node.textContent = text; return node; };
+    async function refreshControlToken() {
+      const response = await fetch("/", { cache: "no-store" });
+      if (!response.ok) throw new Error(`Cannot refresh control token: HTTP ${response.status}`);
+      const match = (await response.text()).match(/const token = "([a-f0-9]{64})"/);
+      if (!match) throw new Error("Cannot refresh control token. Reload the control panel.");
+      if (match[1] !== activeToken) activeToken = match[1];
+    }
+    async function requestAction(url) {
+      await refreshControlToken();
+      const send = () => fetch(url, { method: "POST", headers: { "X-Control-Token": activeToken } });
+      let response = await send();
+      let result = await response.json();
+      if (response.status === 403 && result.error === "Invalid control token or origin.") {
+        const rejectedToken = activeToken;
+        await refreshControlToken();
+        if (activeToken !== rejectedToken) {
+          response = await send();
+          result = await response.json();
+        }
+      }
+      return { response, result };
+    }
+    let configured = false;
+    function configure(project) {
+      if (configured || !project) return;
+      configured = true;
+      document.title = project.title;
+      document.querySelector("#title").textContent = project.title;
+      Object.assign(labels, project.labels);
+      const links = document.querySelector("#links");
+      for (const link of project.links) {
+        const anchor = el("a", link.label);
+        if (!/^https?:\/\//.test(link.url)) continue;
+        Object.assign(anchor, { href: link.url, target: "_blank", rel: "noopener" });
+        links.append(anchor, " ");
+      }
+      const caps = project.capabilities;
+      document.querySelector("#security-section").hidden = !caps.sonar && !caps.zap;
+      document.querySelector("#performance-section").hidden = !caps.performance;
+      document.querySelectorAll("[data-capability]").forEach(node => { node.hidden = !caps[node.dataset.capability]; });
+      if (!caps.build) document.querySelector('[data-action="rebuild"]').textContent = "Restart services";
+      if (project.sonarDashboard) document.querySelector("#sonar-report").href = project.sonarDashboard;
+      const source = document.querySelector("#source");
+      for (const name of [...Object.keys(project.labels), ...(caps.build ? ["build"] : []), "tests", ...(caps.performance ? ["performance"] : []),
+        ...(caps.sonar ? ["sonar-start", "sonar-stop", "sonar-scan"] : []), ...(caps.zap ? ["zap"] : []), "panel"]) {
+        const option = el("option", name);
+        source.append(option);
+      }
+    }
+    function render(data) {
+      latest = data;
+      configure(data.project);
+      document.querySelector("#error").textContent = actionError || data.lastError || "";
+      document.querySelector("#notice").textContent = data.operation ? `${data.operation} in progress...` : "Ready";
+      const security = data.security;
+      document.querySelectorAll("[data-action]").forEach(button => {
+        button.disabled = Boolean(data.operation || submitting) || (button.hasAttribute("data-docker") && !security?.docker.available)
+          || (button.dataset.action === "sonar-scan" && !security?.sonar.ready);
+        button.title = button.hasAttribute("data-docker") && !security?.docker.available ? security?.docker.reason || "Checking Docker" : "";
+      });
+      document.querySelector("#docker-status").textContent = security?.docker.available
+        ? `Docker ready (${security.docker.platform}) - security actions available`
+        : security?.docker.reason || "Checking Docker";
+      const sonar = security?.sonar;
+      document.querySelector("#sonar-report").hidden = !sonar?.ready || !data.project?.sonarDashboard;
+      document.querySelector("#sonar-status").textContent = `SonarQube: ${sonar?.status || "unavailable"}${sonar?.error ? ` (${sonar.error})` : ""}${sonar?.result ? ` - last scan ${sonar.result.state}${sonar.result.qualityGate ? `, quality gate ${sonar.result.qualityGate}` : ""}${sonar.result.error ? `: ${sonar.result.error}` : ""}` : ""}`;
+      const zap = security?.zap;
+      document.querySelector("#zap-status").textContent = zap?.result
+        ? `ZAP: ${zap.result.state} - ${zap.result.alerts} alerts (${Object.entries(zap.result.risks || {}).map(([risk, count]) => `${count} ${risk}`).join(", ")})`
+        : "ZAP: no completed scan recorded";
+      const zapLink = document.querySelector("#zap-report");
+      zapLink.hidden = !zap?.report;
+      if (zap?.report) zapLink.href = zap.report;
+      const performance = data.performance;
+      const measured = performance?.result;
+      const runner = data.services.performance;
+      const running = ["starting", "running"].includes(runner?.state);
+      const failedToStart = runner?.state === "failed" && runner.context && measured?.pid !== runner.pid
+        && (!measured || runner.startedAt > measured.startedAt);
+      const context = running || failedToStart ? runner.context : measured?.context || runner?.context;
+      document.querySelector("#performance-context").textContent = context
+        ? `Run context: ${context.profiles.join(" + ")} - ${context.repeats} samples per profile` : "";
+      for (const selector of ["#performance-profile", "#performance-repeats"]) {
+        document.querySelector(selector).disabled = submitting === "performance" || data.operation === "performance";
+      }
+      document.querySelector("#performance-status").textContent = failedToStart
+        ? "failed - selected performance run did not start; inspect logs"
+        : running && measured?.pid !== runner.pid
+        ? `${runner.state} - preparing selected performance run`
+        : measured
+        ? `${measured.state} - ${measured.completed}/${measured.total} samples${measured.error ? `: ${measured.error}` : ""}`
+        : "No performance run recorded.";
+      const performanceLink = document.querySelector("#performance-report");
+      performanceLink.hidden = !performance?.report;
+      if (performance?.report) performanceLink.href = performance.report;
+      const performanceRows = document.querySelector("#performance-metrics"); performanceRows.replaceChildren();
+      for (const metric of measured?.summaries || []) {
+        const row = el("tr", "");
+        for (const value of [`${metric.profile} / ${metric.metric}`, metric.samples, metric.medianMs.toFixed(1), metric.p95Ms.toFixed(1), metric.deltaMs?.toFixed(1) ?? "n/a"]) row.append(el("td", value));
+        performanceRows.append(row);
+      }
+      const cards = document.querySelector("#services"); cards.replaceChildren();
+      for (const [name, service] of Object.entries(data.services)) {
+        const card = el("article", ""); card.append(el("h2", labels[name] || name));
+        card.append(el("div", `${service.state}${service.ready === true ? " / ready" : service.ready === false && service.state === "running" ? " / not responding yet" : ""}`));
+        if (service.pid) card.append(el("small", `PID ${service.pid}`));
+        if (service.error) card.append(el("small", service.error));
+        cards.append(card);
+      }
+      const run = data.testStatus;
+      if (run) document.querySelector("#run").textContent = `${run.state} - started ${new Date(run.startedAt).toLocaleString()}${run.finishedAt ? ` - finished ${new Date(run.finishedAt).toLocaleTimeString()}` : ""}${data.services.tests.state === "failed" ? " - runner failed; inspect logs" : ""}`;
+      const suites = document.querySelector("#suites"); suites.replaceChildren();
+      for (const [name, suite] of Object.entries(run?.suites || {})) {
+        const row = el("tr", "");
+        row.append(el("td", name), el("td", suite.state), el("td", suite.counts ? Object.entries(suite.counts).map(([key, value]) => `${value} ${key}`).join(", ") : "-"));
+        suites.append(row);
+      }
+      renderLogs();
+    }
+    function renderLogs() {
+      const filter = document.querySelector("#source").value;
+      const box = document.querySelector("#logs");
+      const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+      box.textContent = (latest?.logs || []).filter(log => !filter || log.source === filter).map(log => `[${log.time.slice(11,19)}] ${log.source}: ${log.text}`).join("\n");
+      if (atEnd) box.scrollTop = box.scrollHeight;
+    }
+    document.querySelector("#source").onchange = renderLogs;
+    document.querySelectorAll("[data-action]").forEach(button => button.onclick = async () => {
+      if (button.dataset.action === "performance" && !document.querySelector("#performance-repeats").reportValidity()) return;
+      actionError = "";
+      document.querySelector("#error").textContent = "";
+      submitting = button.dataset.action;
+      if (latest) render(latest);
+      try {
+        const query = button.dataset.action === "performance" ? `?${new URLSearchParams({ profile: document.querySelector("#performance-profile").value, repeats: document.querySelector("#performance-repeats").value })}` : "";
+        const { response, result } = await requestAction(`/api/actions/${button.dataset.action}${query}`);
+        if (response.status === 404 && button.dataset.action === "performance") throw new Error("The running control panel does not support performance tests. Restart the control panel to load the updated backend.");
+        if (!response.ok) throw new Error(result.error);
+        await update();
+      } catch (error) {
+        actionError = error.message;
+        document.querySelector("#error").textContent = actionError;
+      } finally {
+        submitting = null;
+        if (latest) render(latest);
+      }
+    });
+    async function update() {
+      try {
+        const response = await fetch("/api/status");
+        if (!response.ok) throw new Error(`Status request failed: HTTP ${response.status}`);
+        render(await response.json());
+      } catch (error) { document.querySelector("#error").textContent = `Panel unavailable: ${error.message}`; }
+    }
+    async function poll() { await update(); setTimeout(poll, 1500); }
+    poll();
+  </script>
+</body>
+</html>
