@@ -12,7 +12,7 @@ const TYPES = [
   ["gradle", "Gradle"],
   ["command", "Other test command"],
 ];
-const EXCLUDED = new Set(["node_modules", ".git", ".venv", "venv", "target", "build", "bin", "obj", "coverage", "allure-results", "allure-report", ".qa-kit"]);
+const EXCLUDED = new Set(["node_modules", ".git", ".venv", "venv", "target", "build", "dist", "bin", "obj", "coverage", "allure-results", "allure-report", "test-results", "playwright-report", "security-results", "performance-results", ".qa-kit"]);
 
 function find(root, patterns) {
   const exclude = (entry) => EXCLUDED.has(typeof entry === "string" ? path.basename(entry) : entry.name);
@@ -28,7 +28,7 @@ export function discoverSetup(root) {
     scripts: pkg.scripts ?? {},
     tests: find(root, ["**/*.test.{js,mjs,cjs,ts,tsx,jsx}", "**/*.spec.{js,mjs,cjs,ts,tsx,jsx}", "**/test_*.py", "**/*_test.py", "**/*Tests.cs", "**/*Test.java"]),
     dotnet: find(root, ["*.sln", "*.slnx", "*.csproj", "**/*Tests.csproj", "**/*Test.csproj"]),
-    playwright: find(root, ["playwright.config.{js,mjs,cjs,ts,mts,cts}"]),
+    playwright: find(root, ["playwright.config.{js,mjs,cjs,ts,mts,cts}", "qa.playwright.config.{js,mjs,cjs,ts,mts,cts}"]),
     sources: ["src", "app", "lib"].filter((dir) => existsSync(path.join(root, dir))),
     maven: existsSync(path.join(root, "pom.xml")),
     gradle: ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"].some((file) => existsSync(path.join(root, file))),
@@ -167,14 +167,14 @@ export async function guidedInit(root, { ask, log = console.log, force = false }
   log(`\nProposed qa.config.mjs:\nexport default ${JSON.stringify(config, null, 2)};`);
   log(`The initializer also adds missing package scripts and .gitignore entries and ${force ? "overwrites" : "writes if absent"} sonar-project.properties.`);
   if (force) log("--force also allows existing qa.config.mjs and the optional AI prompt to be overwritten.");
-  if (!suites.length) log("No suites selected: qa test will not run until you configure one.");
+  if (!suites.length) log("No suites selected: qa-kit test will not run until you configure one.");
   if (!await yes("Write these files?")) {
     log("Setup cancelled; no files changed.");
     return false;
   }
   await init(root, {
     force, log, config: `export default ${JSON.stringify(config, null, 2)};\n`,
-    next: "\nNext: review qa.config.mjs and run `npx qa test`. Add services, coverage, Sonar, ZAP or performance when needed; see README.",
+    next: "\nNext: review qa.config.mjs and run `npm exec -- qa-kit test`. Add services, coverage, Sonar, ZAP or performance when needed; see README.",
   });
   if (makePrompt) {
     writeFileSync(promptFile, promptText(discovery, suites, sources));

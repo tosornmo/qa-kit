@@ -6,3 +6,12 @@ examples/**/obj/
 examples/**/target/
 examples/**/coverage/
 examples/**/package-lock.json
+
+# qa-kit
+allure-results/
+allure-report/
+coverage/
+security-results/
+performance-results/
+test-results/
+playwright-report/

@@ -55,8 +55,13 @@ export function normalizeConfig(input, root) {
     return [key, { label: key, ...command(service, `services.${key}`) }];
   }));
 
+  const sonarPort = process.env.QA_SONAR_PORT ?? "9000";
+  if (input.sonar !== false && input.sonar?.url === undefined) {
+    if (!/^\d+$/.test(sonarPort)) fail("QA_SONAR_PORT must be a TCP port");
+    port(Number(sonarPort), "QA_SONAR_PORT");
+  }
   const sonar = input.sonar === false ? null : {
-    url: "http://127.0.0.1:9000", projectKey: slug, projectName: name, ...(input.sonar ?? {}),
+    url: `http://127.0.0.1:${Number(sonarPort)}`, projectKey: slug, projectName: name, ...(input.sonar ?? {}),
   };
   if (sonar && !/^[\w.:-]+$/.test(sonar.projectKey)) fail("sonar.projectKey contains unsupported characters");
 
@@ -110,7 +115,7 @@ export function findConfig(root) {
 export async function loadConfig(root = process.cwd()) {
   const resolved = path.resolve(root);
   const file = findConfig(resolved);
-  if (!file) throw new Error(`No ${CONFIG_FILES.join(" or ")} found in ${resolved}. Run: npx qa init`);
+  if (!file) throw new Error(`No ${CONFIG_FILES.join(" or ")} found in ${resolved}. Run: npm exec -- qa-kit init`);
   const module = await import(pathToFileURL(file).href);
   return normalizeConfig(module.default, resolved);
 }

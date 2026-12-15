@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 export const SONAR_COMPOSE_FILE = fileURLToPath(new URL("../docker/compose.sonar.yml", import.meta.url));
@@ -80,4 +81,40 @@ export async function sonarRequest(endpoint, { credentials, data, baseUrl = "htt
   });
   if (!response.ok) throw new Error(`SonarQube ${endpoint.split("?")[0]} returned HTTP ${response.status}`);
   return response.status === 204 ? null : response.json();
+}
+
+export async function waitForSonar(baseUrl, { timeoutMs = 120000, intervalMs = 1000, request = fetch } = {}) {
+  const url = new URL(baseUrl);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error("sonar.url must be an HTTP(S) URL without credentials, query or fragment.");
+  }
+  const base = url.href.replace(/\/$/, "");
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    let response;
+    try {
+      response = await request(`${base}/api/system/status`, {
+        signal: AbortSignal.timeout(Math.max(1, Math.min(3000, deadline - Date.now()))),
+      });
+    } catch (error) {
+      if (!["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ETIMEDOUT"].includes(error.cause?.code)
+        && !["TimeoutError", "AbortError"].includes(error.name)) {
+        throw new Error(`Unable to check SonarQube at ${base}: ${error.message}`, { cause: error });
+      }
+    }
+    if (response) {
+      if (response.ok) {
+        const status = (await response.json()).status;
+        if (status === "UP") return;
+        if (!["STARTING", "RESTARTING", "DB_MIGRATION_RUNNING"].includes(status)) {
+          throw new Error(`SonarQube at ${base} reported ${typeof status === "string" ? status : "an invalid status"}.`);
+        }
+      } else if (response.status !== 503) {
+        throw new Error(`SonarQube readiness check at ${base} returned HTTP ${response.status}.`);
+      }
+    }
+    const remaining = deadline - Date.now();
+    if (remaining > 0) await delay(Math.min(intervalMs, remaining));
+  }
+  throw new Error(`SonarQube at ${base} was not ready within ${Math.ceil(timeoutMs / 1000)} seconds. Check its URL, port and Docker logs.`);
 }

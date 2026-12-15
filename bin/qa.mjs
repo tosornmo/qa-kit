@@ -4,9 +4,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { loadConfig, resolvePackageRoot } from "../src/config.mjs";
 
-const HELP = `Usage: qa <command> [options]
+const HELP = `Usage: qa-kit <command> [options]
 
+  setup [--yes]                  Scaffold Node security review and Playwright validation
   init [--guided|--yes] [--force] Set up this project (interactive on a terminal; --yes uses legacy defaults)
+  suggest [--journey <text>]     Inventory test files and suggest areas to review
+          [--openai --model <model>] Optionally ask OpenAI using only the supplied journey
+  generate [--inspect] [--model <model>]  Interactively propose a Playwright test for review
   test [--suite <name>] [-- ...] Run configured suites and generate one Allure report
                                  (arguments after -- go to Playwright)
   coverage [--unit-only]         Produce LCOV / Cobertura coverage for SonarQube
@@ -18,6 +22,39 @@ const HELP = `Usage: qa <command> [options]
   control                        Start the local control dashboard
 
 Options: --root <dir> (default: current directory), --help, --version`;
+
+async function inTerminal(callback) {
+  const { createInterface } = await import("node:readline/promises");
+  const { Writable } = await import("node:stream");
+  let muted = false;
+  const output = new Writable({
+    write(chunk, encoding, done) {
+      if (muted) done();
+      else process.stdout.write(chunk, encoding, done);
+    },
+  });
+  const rl = createInterface({ input: process.stdin, output, terminal: true });
+  const controller = new AbortController();
+  rl.on("close", () => controller.abort());
+  try {
+    const ask = (message) => rl.question(message, { signal: controller.signal });
+    const askSecret = async (message) => {
+      process.stdout.write(message);
+      muted = true;
+      try { return await ask(""); }
+      finally {
+        muted = false;
+        process.stdout.write("\n");
+      }
+    };
+    return await callback(ask, askSecret);
+  } catch (error) {
+    if (error.name === "AbortError") throw new Error("Operation interrupted.");
+    throw error;
+  } finally {
+    rl.close();
+  }
+}
 
 async function main(argv) {
   const separator = argv.indexOf("--");
@@ -46,6 +83,56 @@ async function main(argv) {
     console.log(HELP);
     return command ? 0 : 1;
   }
+  if (command === "generate") {
+    const model = take("--model") ?? "gpt-4o-mini";
+    const inspect = flag("--inspect");
+    if (args.length > 1 || passthrough.length) throw new Error(`Unknown generate option: ${args[1] ?? "--"}`);
+    if (!(process.stdin.isTTY && process.stdout.isTTY)) throw new Error("generate requires an interactive terminal for review and approval.");
+    const { generate } = await import("../src/generate.mjs");
+    const { projectOpenAIKey } = await import("../src/openai-credentials.mjs");
+    await inTerminal(async (ask, askSecret) => {
+      const key = await projectOpenAIKey(root, { envKey: process.env.OPENAI_API_KEY, askSecret });
+      await generate(root, { model, key, ask, inspect });
+    });
+    return 0;
+  }
+  if (command === "suggest") {
+    const journey = take("--journey");
+    const model = take("--model");
+    const openai = flag("--openai");
+    if (args.length > 1 || passthrough.length) throw new Error(`Unknown suggest option: ${args[1] ?? "--"}`);
+    if (model && !openai) throw new Error("--model requires --openai.");
+    if (openai && !(process.stdin.isTTY && process.stdout.isTTY)) throw new Error("--openai requires an interactive terminal to review and confirm the request.");
+    const { suggest } = await import("../src/suggest.mjs");
+    if (!openai) await suggest(root, { journey });
+    else {
+      const { projectOpenAIKey } = await import("../src/openai-credentials.mjs");
+      await inTerminal((ask, askSecret) => suggest(root, {
+        journey, model, openai,
+        getKey: () => projectOpenAIKey(root, { envKey: process.env.OPENAI_API_KEY, askSecret }),
+        confirm: async () => (await ask("Send this description to OpenAI? Type yes to confirm: ")).trim().toLowerCase() === "yes",
+      }));
+    }
+    return 0;
+  }
+  if (command === "setup") {
+    const unknown = rest.find((argument) => argument !== "--yes");
+    if (unknown || passthrough.length) throw new Error(`Unknown setup option: ${unknown ?? "--"}`);
+    const yes = rest.includes("--yes");
+    if (!yes && !(process.stdin.isTTY && process.stdout.isTTY)) throw new Error("Interactive setup requires a terminal. Use --yes to accept the scaffold non-interactively.");
+    const { setup } = await import("../src/setup.mjs");
+    const run = (confirm) => setup(root, { confirm });
+    if (yes) await run(async () => true);
+    else await inTerminal((ask) => run(async () => {
+      while (true) {
+        const answer = (await ask("Create these files? [y/N]: ")).trim().toLowerCase();
+        if (!answer || answer === "n" || answer === "no") return false;
+        if (answer === "y" || answer === "yes") return true;
+        console.log("Enter y or n.");
+      }
+    }));
+    return 0;
+  }
   if (command === "init") {
     const valid = new Set(["--force", "--guided", "--yes"]);
     const unknown = rest.find((argument) => !valid.has(argument));
@@ -54,19 +141,8 @@ async function main(argv) {
     const interactive = process.stdin.isTTY && process.stdout.isTTY;
     if (rest.includes("--guided") && !interactive) throw new Error("--guided requires an interactive terminal. Use --yes for non-interactive setup.");
     if (!rest.includes("--yes") && interactive) {
-      const { createInterface } = await import("node:readline/promises");
       const { guidedInit } = await import("../src/guided-init.mjs");
-      const rl = createInterface({ input: process.stdin, output: process.stdout });
-      const controller = new AbortController();
-      rl.on("close", () => controller.abort());
-      try {
-        await guidedInit(root, { force: rest.includes("--force"), ask: (message) => rl.question(message, { signal: controller.signal }) });
-      } catch (error) {
-        if (error.name === "AbortError") throw new Error("Setup interrupted; no files changed.");
-        throw error;
-      } finally {
-        rl.close();
-      }
+      await inTerminal((ask) => guidedInit(root, { force: rest.includes("--force"), ask }));
       return 0;
     }
     const { init } = await import("../src/init.mjs");
@@ -94,9 +170,18 @@ async function main(argv) {
         return 0;
       }
       if (action !== "start" && action !== "stop") throw new Error("Usage: qa sonar start|stop|scan");
-      const { dockerExecutable, sonarComposeArgs, sonarEnvironment } = await import("../src/security-tools.mjs");
+      const { dockerExecutable, sonarComposeArgs, sonarEnvironment, waitForSonar } = await import("../src/security-tools.mjs");
       const compose = action === "start" ? ["up", "-d", "sonarqube"] : ["stop"];
-      return await run(dockerExecutable(), sonarComposeArgs(config, ...compose), { cwd: root, env: sonarEnvironment(config, { create: action === "start" }) });
+      const port = process.env.QA_SONAR_PORT ?? "9000";
+      if (action === "start" && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535)) throw new Error("QA_SONAR_PORT must be a TCP port.");
+      const code = await run(dockerExecutable(), sonarComposeArgs(config, ...compose), { cwd: root, env: sonarEnvironment(config, { create: action === "start" }) });
+      if (code !== 0 || action === "stop") return code;
+      const url = `http://127.0.0.1:${Number(port)}`;
+      console.log(`Waiting for SonarQube at ${url}...`);
+      await waitForSonar(url);
+      console.log(`SonarQube is ready at ${url}.`);
+      if (config.sonar && config.sonar.url.replace(/\/$/, "") !== url) console.log("The configured sonar.url differs; scans use the configured URL.");
+      return 0;
     }
     case "zap": {
       const { zapScan } = await import("../src/zap-scan.mjs");

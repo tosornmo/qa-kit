@@ -5,7 +5,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { generateCoverage } from "./coverage.mjs";
 import {
-  dockerAvailability, dockerExecutable, sonarComposeProject, sonarEnvironment, sonarRequest, sonarStateDir,
+  dockerAvailability, dockerExecutable, sonarComposeProject, sonarRequest, sonarStateDir, waitForSonar,
 } from "./security-tools.mjs";
 
 export const SCANNER_IMAGE = "sonarsource/sonar-scanner-cli:latest";
@@ -86,13 +86,13 @@ export async function sonarScan(config, { coverage = true, log = console.log } =
   try {
     const docker = await dockerAvailability();
     if (!docker.available) throw new Error(docker.reason);
+    await waitForSonar(config.sonar.url);
     if (coverage) {
       log("Generating test coverage for SonarQube...");
       await generateCoverage(config);
     }
-    const env = sonarEnvironment(config);
     session = await analysisCredentials(config, log);
-    const taskId = await runScanner(config, { ...env, SONAR_TOKEN: session.token });
+    const taskId = await runScanner(config, { ...process.env, SONAR_TOKEN: session.token });
     const baseUrl = config.sonar.url;
     const deadline = Date.now() + 120_000;
     while (true) {

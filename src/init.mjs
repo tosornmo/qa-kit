@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const IGNORED = [".qa-kit/", "allure-results/", "allure-report/", "coverage/", "security-results/", "performance-results/", "test-results/", "playwright-report/"];
-const SCRIPTS = { "test:all": "qa test", "test:coverage": "qa coverage", "sonar:scan": "qa sonar scan", "security:zap": "qa zap", "test:performance": "qa perf", control: "qa control" };
+const SCRIPTS = { "test:all": "qa-kit test", "test:coverage": "qa-kit coverage", "sonar:scan": "qa-kit sonar scan", "security:zap": "qa-kit zap", "test:performance": "qa-kit perf", control: "qa-kit control" };
 
 /** Detects which suite adapters fit the project so the generated config starts close to working. */
 export function detectStack(root) {
@@ -44,20 +44,31 @@ ${stack.node ? `    node: { files: ["test/**/*.test.{js,mjs}"], include: ["src/*
 `;
 }
 
-function sonarProperties(stack) {
+export function sonarProperties(stack, { extraExclusions = [], extraTestInclusions = [] } = {}) {
   return [
     "# Project key and name are passed by qa sonar scan from qa.config.mjs.",
     "sonar.sources=.",
-    "sonar.exclusions=**/node_modules/**,**/.venv/**,coverage/**,allure-*/**,security-results/**,performance-results/**,test-results/**,playwright-report/**",
+    `sonar.exclusions=${["**/node_modules/**", "**/.venv/**", "coverage/**", "allure-*/**", "security-results/**", "performance-results/**", "test-results/**", "playwright-report/**", ...extraExclusions].join(",")}`,
     "sonar.tests=.",
-    "sonar.test.inclusions=**/*.test.*,**/test_*.py,**/tests/**,e2e/**",
+    `sonar.test.inclusions=${["**/*.test.*", "**/test_*.py", "**/tests/**", "e2e/**", ...extraTestInclusions].join(",")}`,
     stack.node && "sonar.javascript.lcov.reportPaths=coverage/lcov.info,coverage/e2e/lcov.info",
     stack.python && "sonar.python.coverage.reportPaths=coverage/python.xml",
     "",
   ].filter((line) => line !== false).join("\n");
 }
 
-export async function init(root, { force = false, log = console.log, config = null, next = "\nNext: review qa.config.mjs, then run `npx qa test`." } = {}) {
+export function updateGitignore(root, log = console.log) {
+  const gitignore = path.join(root, ".gitignore");
+  const current = existsSync(gitignore) ? readFileSync(gitignore, "utf8") : "";
+  const present = new Set(current.split(/\r?\n/).map((line) => line.trim()));
+  const missing = IGNORED.filter((entry) => !present.has(entry) && !present.has(entry.replace(/\/$/, "")));
+  if (missing.length) {
+    writeFileSync(gitignore, `${current}${current && !current.endsWith("\n") ? "\n" : ""}\n# qa-kit\n${missing.join("\n")}\n`);
+    log(`update .gitignore (${missing.length} entries)`);
+  }
+}
+
+export async function init(root, { force = false, log = console.log, config = null, next = "\nNext: review qa.config.mjs, then run `npm exec -- qa-kit test`." } = {}) {
   const stack = detectStack(root);
   const write = (file, contents) => {
     const target = path.join(root, file);
@@ -68,14 +79,7 @@ export async function init(root, { force = false, log = console.log, config = nu
   write("qa.config.mjs", config ?? configTemplate(stack));
   write("sonar-project.properties", sonarProperties(stack));
 
-  const gitignore = path.join(root, ".gitignore");
-  const current = existsSync(gitignore) ? readFileSync(gitignore, "utf8") : "";
-  const present = new Set(current.split(/\r?\n/).map((line) => line.trim()));
-  const missing = IGNORED.filter((entry) => !present.has(entry) && !present.has(entry.replace(/\/$/, "")));
-  if (missing.length) {
-    writeFileSync(gitignore, `${current}${current && !current.endsWith("\n") ? "\n" : ""}\n# qa-kit\n${missing.join("\n")}\n`);
-    log(`update .gitignore (${missing.length} entries)`);
-  }
+  updateGitignore(root, log);
 
   if (stack.node) {
     const file = path.join(root, "package.json");

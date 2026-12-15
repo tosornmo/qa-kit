@@ -88,7 +88,7 @@ test("init scaffolds config and scripts without overwriting existing project fil
   assert.match(config, /type: "playwright"/);
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(pkg.scripts["test:all"], "custom", "Existing scripts are preserved");
-  assert.equal(pkg.scripts["test:coverage"], "qa coverage");
+  assert.equal(pkg.scripts["test:coverage"], "qa-kit coverage");
   assert.match(readFileSync(path.join(root, ".gitignore"), "utf8"), /\.qa-kit\//);
   writeFileSync(path.join(root, "qa.config.mjs"), "// mine");
   await init(root, { log: () => {} });

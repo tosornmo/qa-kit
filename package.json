@@ -15,7 +15,8 @@
     "node": ">=22"
   },
   "bin": {
-    "qa": "bin/qa.mjs"
+    "qa": "bin/qa.mjs",
+    "qa-kit": "bin/qa.mjs"
   },
   "exports": {
     ".": "./src/index.mjs",
@@ -48,6 +49,7 @@
   },
   "devDependencies": {
     "@changesets/cli": "^3.2.0",
-    "@playwright/test": "^1.65.2"
+    "@playwright/test": "^1.66.0",
+    "@tosornmo/qa-kit": "file:tosornmo-qa-kit-0.2.0.tgz"
   }
 }
