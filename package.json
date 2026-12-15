@@ -1,6 +1,6 @@
 {
   "name": "@tosornmo/qa-kit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Reusable quality toolkit: unified Allure reporting, coverage for SonarQube, passive ZAP, network-emulated performance journeys and a local control dashboard.",
   "type": "module",
   "license": "UNLICENSED",
