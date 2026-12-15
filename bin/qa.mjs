@@ -6,7 +6,7 @@ import { loadConfig, resolvePackageRoot } from "../src/config.mjs";
 
 const HELP = `Usage: qa <command> [options]
 
-  init [--force]                 Scaffold qa.config.mjs and supporting files in this project
+  init [--guided|--yes] [--force] Set up this project (interactive on a terminal; --yes uses legacy defaults)
   test [--suite <name>] [-- ...] Run configured suites and generate one Allure report
                                  (arguments after -- go to Playwright)
   coverage [--unit-only]         Produce LCOV / Cobertura coverage for SonarQube
@@ -47,6 +47,28 @@ async function main(argv) {
     return command ? 0 : 1;
   }
   if (command === "init") {
+    const valid = new Set(["--force", "--guided", "--yes"]);
+    const unknown = rest.find((argument) => !valid.has(argument));
+    if (unknown || passthrough.length) throw new Error(`Unknown init option: ${unknown ?? "--"}`);
+    if (rest.includes("--guided") && rest.includes("--yes")) throw new Error("Choose either --guided or --yes.");
+    const interactive = process.stdin.isTTY && process.stdout.isTTY;
+    if (rest.includes("--guided") && !interactive) throw new Error("--guided requires an interactive terminal. Use --yes for non-interactive setup.");
+    if (!rest.includes("--yes") && interactive) {
+      const { createInterface } = await import("node:readline/promises");
+      const { guidedInit } = await import("../src/guided-init.mjs");
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      const controller = new AbortController();
+      rl.on("close", () => controller.abort());
+      try {
+        await guidedInit(root, { force: rest.includes("--force"), ask: (message) => rl.question(message, { signal: controller.signal }) });
+      } catch (error) {
+        if (error.name === "AbortError") throw new Error("Setup interrupted; no files changed.");
+        throw error;
+      } finally {
+        rl.close();
+      }
+      return 0;
+    }
     const { init } = await import("../src/init.mjs");
     await init(root, { force: rest.includes("--force") });
     return 0;

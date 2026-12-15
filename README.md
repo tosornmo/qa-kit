@@ -18,16 +18,38 @@ Reusable quality framework extracted from Daymark: one config file and one `qa` 
 //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
 
 npm install -D @tosornmo/qa-kit @playwright/test
-npx qa init          # writes qa.config.mjs, sonar-project.properties, scripts and .gitignore entries
+npx qa init          # interactive setup in a terminal
 ```
 
 Node.js 22+ is required. Docker is only needed for `qa sonar` and `qa zap`.
+
+### Guided setup
+
+Run `npx qa init` from the project root (or pass `--root <dir>`). The wizard lists possible test files, source
+directories and project manifests, then asks which runners you actually use and where their tests or configuration
+are. Discovery is a starting point, not proof that a test exists or works. Select Node only for tests using the
+built-in `node:test` runner; use a command suite for Jest, Vitest or another runner. Playwright still needs its own
+configuration, including the `allure-playwright` reporter; pytest needs `pytest` and `allure-pytest` in the
+configured environment. Maven and Gradle run from the project root. Other coverage, services and advanced features
+can be added to the generated config later.
+
+The wizard previews the configuration before writing it. It also offers to create `qa-test-plan.prompt.md`: review
+the file (including its file paths and script names), then give it to your AI assistant with access to the project.
+It asks the assistant to inspect the code and existing tests, propose evidence-based gaps, and request approval
+before writing tests. No project code is sent to an AI service by qa-kit, and the suggestions are not a guarantee
+of complete coverage.
+
+Existing configuration is protected. In a terminal, `qa init --guided` explicitly requires the wizard; `qa init
+--yes` uses the original automatic scaffold, as does `qa init` without a terminal. The automatic scaffold guesses
+defaults that may need editing. `--force` permits overwriting `qa.config.mjs`, `sonar-project.properties`, and the
+optional prompt; review existing files first. The wizard also adds missing package scripts and `.gitignore` entries.
+When an existing configuration is `qa.config.js`, it must be handled manually.
 
 ## CLI
 
 | Command | Purpose |
 |---|---|
-| `qa init [--force]` | Scaffold configuration (never overwrites without `--force`). |
+| `qa init [--guided \| --yes] [--force]` | Guided setup in a terminal, or automatic scaffold with `--yes` (never overwrites without `--force`). |
 | `qa test [--suite <name>] [-- <playwright args>]` | Run suites and generate `allure-report/`. |
 | `qa coverage [--unit-only]` | Write `coverage/lcov.info`, `coverage/python.xml` and E2E coverage. |
 | `qa sonar start \| stop \| scan [--no-coverage]` | Manage the shared SonarQube server and scan the project. |

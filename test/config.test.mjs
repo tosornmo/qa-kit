@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { loadConfig, normalizeConfig } from "../src/config.mjs";
 import { init } from "../src/init.mjs";
+import { discoverSetup, guidedInit } from "../src/guided-init.mjs";
 import { scannerArgs } from "../src/sonar-scan.mjs";
 import { suiteCommand } from "../src/test-runner.mjs";
 
@@ -95,4 +97,83 @@ test("init scaffolds config and scripts without overwriting existing project fil
   mkdirSync(path.join(root, "node_modules", "@tosornmo"), { recursive: true });
   symlinkSync(fileURLToPath(new URL("..", import.meta.url)), path.join(root, "node_modules", "@tosornmo", "qa-kit"), "junction");
   assert.equal((await loadConfig(root)).name, "shop", "The generated config is valid");
+});
+
+test("guided setup confirms mixed-stack suites and produces a reviewable test-gap prompt", async (t) => {
+  const root = tempProject(t, {
+    "package.json": JSON.stringify({ name: "shop", scripts: { test: "npm run check" }, devDependencies: { "@playwright/test": "1" } }),
+    "test/cart.test.mjs": 'import { test } from "node:test";',
+    "node_modules/ignored.test.mjs": "",
+    "src/cart.mjs": "",
+    "playwright.config.mjs": "",
+    "Shop.sln": "",
+    "pom.xml": "",
+    "build.gradle": "",
+  });
+  const answers = ["1,2,3,4,5,6,7", "", "y", "", "", "", "", "npm", '["run","check"]', "test-results/*.xml", "", "", "y", "src/**", "y", "y"];
+  const output = [];
+  assert.equal(await guidedInit(root, { log: (line) => output.push(line), ask: async () => {
+    assert.ok(answers.length, "unexpected question");
+    return answers.shift();
+  } }), true);
+  assert.equal(answers.length, 0);
+  const config = await loadConfig(root);
+  assert.deepEqual(config.suites.map((suite) => suite.type), ["node", "playwright", "pytest", "dotnet", "maven", "gradle", "command"]);
+  assert.deepEqual(config.suites[0].files, ["**/*.test.{js,mjs,cjs}"]);
+  assert.deepEqual(config.suites[1].args, ["--config", "playwright.config.mjs"]);
+  assert.equal(config.suites[3].project, "Shop.sln");
+  assert.deepEqual(config.suites[6].args, ["run", "check"]);
+  assert.deepEqual(config.suites[6].reports, ["test-results/*.xml"]);
+  assert.equal(config.suites[6].format, "junit");
+  assert.deepEqual(config.coverage.node.include, ["src/**"]);
+  assert.deepEqual(discoverSetup(root).tests, ["test/cart.test.mjs"]);
+  const prompt = readFileSync(path.join(root, "qa-test-plan.prompt.md"), "utf8");
+  assert.match(prompt, /test\/cart\.test\.mjs/);
+  assert.match(prompt, /do not assume a missing file means a missing scenario/i);
+  assert.doesNotMatch(prompt, /import \{ test \}/);
+  assert.ok(output.some((line) => line.includes("Proposed qa.config.mjs")));
+});
+
+test("guided setup cancels without changes and protects existing config and prompts", async (t) => {
+  const root = tempProject(t, { "package.json": '{"name":"shop"}' });
+  const answers = ["", "", "n", "n"];
+  assert.equal(await guidedInit(root, { log: () => {}, ask: async () => answers.shift() }), false);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")), { name: "shop" });
+  assert.equal(existsSync(path.join(root, "qa.config.mjs")), false);
+  writeFileSync(path.join(root, "qa-test-plan.prompt.md"), "existing prompt");
+  const promptAnswers = ["", "", "y"];
+  await assert.rejects(guidedInit(root, { log: () => {}, ask: async () => promptAnswers.shift() }), /already exists/);
+  assert.equal(readFileSync(path.join(root, "qa-test-plan.prompt.md"), "utf8"), "existing prompt");
+  assert.equal(existsSync(path.join(root, "qa.config.mjs")), false);
+  writeFileSync(path.join(root, "qa.config.js"), "// existing");
+  await assert.rejects(guidedInit(root, { log: () => {}, ask: async () => "", force: true }), /already exists/);
+  assert.equal(readFileSync(path.join(root, "qa.config.js"), "utf8"), "// existing");
+});
+
+test("guided mode requires a terminal and --yes preserves non-interactive initialization", (t) => {
+  const root = tempProject(t, { "package.json": '{"name":"shop"}' });
+  const cli = fileURLToPath(new URL("../bin/qa.mjs", import.meta.url));
+  const guided = spawnSync(process.execPath, [cli, "init", "--guided", "--root", root], { encoding: "utf8" });
+  assert.notEqual(guided.status, 0);
+  assert.match(guided.stderr, /requires an interactive terminal/);
+  const legacy = spawnSync(process.execPath, [cli, "init", "--yes", "--root", root], { encoding: "utf8" });
+  assert.equal(legacy.status, 0, legacy.stderr);
+  assert.match(readFileSync(path.join(root, "qa.config.mjs"), "utf8"), /type: "node"/);
+});
+
+test("a guided Node setup runs the selected tests and generates an Allure report", async (t) => {
+  const root = tempProject(t, {
+    "package.json": '{"name":"shop"}',
+    "unit/cart.test.mjs": 'import { test } from "node:test"; import assert from "node:assert/strict"; test("cart", () => assert.equal(2 + 2, 4));',
+  });
+  const answers = ["1", "unit/*.test.mjs", "y", "", "n", "n", "y"];
+  await guidedInit(root, { log: () => {}, ask: async () => {
+    assert.ok(answers.length, "unexpected question");
+    return answers.shift();
+  } });
+  const cli = fileURLToPath(new URL("../bin/qa.mjs", import.meta.url));
+  const run = spawnSync(process.execPath, [cli, "test", "--root", root], { encoding: "utf8", timeout: 30000 });
+  assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+  assert.match(run.stdout, /PASS\s+Node tests/);
+  assert.equal(existsSync(path.join(root, "allure-report", "index.html")), true);
 });

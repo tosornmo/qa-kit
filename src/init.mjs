@@ -57,7 +57,7 @@ function sonarProperties(stack) {
   ].filter((line) => line !== false).join("\n");
 }
 
-export async function init(root, { force = false, log = console.log } = {}) {
+export async function init(root, { force = false, log = console.log, config = null, next = "\nNext: review qa.config.mjs, then run `npx qa test`." } = {}) {
   const stack = detectStack(root);
   const write = (file, contents) => {
     const target = path.join(root, file);
@@ -65,7 +65,7 @@ export async function init(root, { force = false, log = console.log } = {}) {
     writeFileSync(target, contents);
     log(`create ${file}`);
   };
-  write("qa.config.mjs", configTemplate(stack));
+  write("qa.config.mjs", config ?? configTemplate(stack));
   write("sonar-project.properties", sonarProperties(stack));
 
   const gitignore = path.join(root, ".gitignore");
@@ -88,6 +88,6 @@ export async function init(root, { force = false, log = console.log } = {}) {
       log(`update package.json scripts: ${added.map(([name]) => name).join(", ")}`);
     }
   }
-  log("\nNext: review qa.config.mjs, then run `npx qa test`.");
+  log(next);
   return stack;
 }
