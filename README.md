@@ -63,9 +63,10 @@ For optional AI-generated **ideas**, supply `--openai --model <model> --journey 
 `OPENAI_API_KEY` through your runtime secret manager, or enter it at the first-use prompt described below.
 An interactive confirmation shows the description
 and planning instructions before sending the request. Do not include source code, credentials or sensitive data in
-the description (command-line arguments can also appear in shell history and process lists). OpenAI receives the
-description, fixed instructions and schema, model name, and API key for authentication; discovered paths and
-project files are not included. API charges and provider data policies apply. The request uses `store: false`,
+the description (command-line arguments can also appear in shell history and process lists). By default, OpenAI
+receives the description, fixed instructions and schema, model name, and API key for authentication; discovered
+paths and project files are not included unless selected using `--context` below. API charges and provider data
+policies apply. The request uses `store: false`,
 which is not a guarantee of zero retention. Results are unverified suggestions, not evidence of missing coverage;
 no test code is generated or executed. A model that supports structured outputs is required.
 
@@ -76,6 +77,19 @@ npm exec -- qa-kit suggest --openai --model gpt-4o-mini --journey "A user comple
 ```
 
 Choose a supported model available to your OpenAI account.
+
+For more project-specific ideas, add `--context` to select source, test or documentation files interactively:
+
+```sh
+npm exec -- qa-kit suggest --openai --model gpt-4o-mini --journey "A user completes a calculation" --context
+```
+
+Enter project-relative file paths one at a time, then press Enter. Up to five UTF-8 files are accepted (16,000
+bytes each, 40,000 bytes total); paths containing symbolic links are rejected. Only the files explicitly chosen
+are read and included, not the local inventory. Their full contents and paths appear in the request preview and
+are sent to OpenAI only after you confirm. Never select secrets, personal data or anything you cannot share with
+the provider; review the entire preview, including test fixtures. No automatic secret detection is provided.
+Selected files are partial context and AI claims still require verification.
 
 ### Generating a Playwright test
 
@@ -98,7 +112,8 @@ In the interactive prompts, describe one journey, its expected result, and the r
 visible accessible roles and names. Do not enter project code, credentials, personal data or URLs. The command
 defaults to `gpt-4o-mini`; select another supported model with `--model`. It previews the descriptions and fixed
 instructions before asking whether to send them to OpenAI. Application source and tests are not automatically
-read or sent.
+read or sent. Add `--context` to select and preview relevant files using the same limits and approval process
+described above; their complete contents are then included in the request if you approve.
 The API request includes your key for authentication, may incur charges and uses `store: false`, which is not a
 guarantee of zero retention.
 
@@ -160,8 +175,8 @@ When an existing configuration is `qa.config.js`, it must be handled manually.
 | Command | Purpose |
 |---|---|
 | `qa-kit setup [--yes]` | Scaffold Node project discovery, Playwright smoke tests and a local security-review prompt. |
-| `qa-kit suggest [--journey <text>] [--openai --model <model>]` | Local test inventory; optionally request AI ideas after reviewing and confirming the input. |
-| `qa-kit generate [--inspect] [--model <model>]` | Optionally inspect a local app and interactively propose a test; separately approve opening, clicking, sending, saving and running. |
+| `qa-kit suggest [--journey <text>] [--openai --model <model> [--context]]` | Local test inventory; optionally request AI ideas with reviewed descriptions and selected files. |
+| `qa-kit generate [--inspect] [--context] [--model <model>]` | Optionally inspect a local app or select files and interactively propose a test; separately approve opening, clicking, sending, saving and running. |
 | `qa-kit init [--guided \| --yes] [--force]` | Guided setup in a terminal, or automatic scaffold with `--yes` (never overwrites without `--force`). |
 | `qa-kit test [--suite <name>] [-- <playwright args>]` | Run suites and generate `allure-report/`. |
 | `qa-kit coverage [--unit-only]` | Write `coverage/lcov.info`, `coverage/python.xml` and E2E coverage. |

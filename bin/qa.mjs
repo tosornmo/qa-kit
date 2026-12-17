@@ -9,8 +9,8 @@ const HELP = `Usage: qa-kit <command> [options]
   setup [--yes]                  Scaffold Node security review and Playwright validation
   init [--guided|--yes] [--force] Set up this project (interactive on a terminal; --yes uses legacy defaults)
   suggest [--journey <text>]     Inventory test files and suggest areas to review
-          [--openai --model <model>] Optionally ask OpenAI using only the supplied journey
-  generate [--inspect] [--model <model>]  Interactively propose a Playwright test for review
+          [--openai --model <model> [--context]] Optionally ask OpenAI with selected context
+  generate [--inspect] [--context] [--model <model>]  Interactively propose a Playwright test for review
   test [--suite <name>] [-- ...] Run configured suites and generate one Allure report
                                  (arguments after -- go to Playwright)
   coverage [--unit-only]         Produce LCOV / Cobertura coverage for SonarQube
@@ -86,13 +86,14 @@ async function main(argv) {
   if (command === "generate") {
     const model = take("--model") ?? "gpt-4o-mini";
     const inspect = flag("--inspect");
+    const context = flag("--context");
     if (args.length > 1 || passthrough.length) throw new Error(`Unknown generate option: ${args[1] ?? "--"}`);
     if (!(process.stdin.isTTY && process.stdout.isTTY)) throw new Error("generate requires an interactive terminal for review and approval.");
     const { generate } = await import("../src/generate.mjs");
     const { projectOpenAIKey } = await import("../src/openai-credentials.mjs");
     await inTerminal(async (ask, askSecret) => {
       const key = await projectOpenAIKey(root, { envKey: process.env.OPENAI_API_KEY, askSecret });
-      await generate(root, { model, key, ask, inspect });
+      await generate(root, { model, key, ask, inspect, context });
     });
     return 0;
   }
@@ -100,17 +101,19 @@ async function main(argv) {
     const journey = take("--journey");
     const model = take("--model");
     const openai = flag("--openai");
+    const context = flag("--context");
     if (args.length > 1 || passthrough.length) throw new Error(`Unknown suggest option: ${args[1] ?? "--"}`);
     if (model && !openai) throw new Error("--model requires --openai.");
+    if (context && !openai) throw new Error("--context requires --openai.");
     if (openai && !(process.stdin.isTTY && process.stdout.isTTY)) throw new Error("--openai requires an interactive terminal to review and confirm the request.");
     const { suggest } = await import("../src/suggest.mjs");
     if (!openai) await suggest(root, { journey });
     else {
       const { projectOpenAIKey } = await import("../src/openai-credentials.mjs");
       await inTerminal((ask, askSecret) => suggest(root, {
-        journey, model, openai,
+        journey, model, openai, context, ask,
         getKey: () => projectOpenAIKey(root, { envKey: process.env.OPENAI_API_KEY, askSecret }),
-        confirm: async () => (await ask("Send this description to OpenAI? Type yes to confirm: ")).trim().toLowerCase() === "yes",
+        confirm: async () => (await ask("Send this input to OpenAI? Type yes to confirm: ")).trim().toLowerCase() === "yes",
       }));
     }
     return 0;

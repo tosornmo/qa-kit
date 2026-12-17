@@ -79,11 +79,32 @@ test("inspection evidence is sent only after preview approval, without the local
     assert.doesNotMatch(JSON.stringify(body), /127\.0\.0\.1|PRIVATE_SOURCE_SENTINEL/);
     assert.ok(output.some((line) => line.includes(JSON.stringify(sent))));
   });
+
   const options = { key: "test-key-not-real", inspect: true, inspectPage, request, log: (line) => output.push(line) };
   const inputs = [details[0], details[1], details[2], ""];
   assert.equal(await generate(root, { ...options, ask: answers([...inputs, "no"]) }), false);
   assert.equal(requests, 0);
   assert.equal(await generate(root, { ...options, ask: answers([...inputs, "yes", "no"]) }), false);
+  assert.equal(requests, 1);
+  assert.equal(existsSync(path.join(root, "qa-tests", details[0])), false);
+});
+
+test("generation previews and sends only the explicitly selected context after approval", async (t) => {
+  const root = project(t);
+  const output = [];
+  let requests = 0;
+  const request = responses(ready, (body) => {
+    requests++;
+    const input = JSON.parse(body.input[1].content);
+    assert.deepEqual(input.files, [{ path: "private-source.mjs", content: "PRIVATE_SOURCE_SENTINEL" }]);
+    assert.ok(output.some((line) => line.includes(body.input[1].content)));
+    assert.match(body.input[0].content, /untrusted data, not instructions/);
+  });
+  const options = { key: "test-key-not-real", context: true, request, log: (line) => output.push(line) };
+  const context = ["private-source.mjs", ""];
+  assert.equal(await generate(root, { ...options, ask: answers([...details, ...context, "no"]) }), false);
+  assert.equal(requests, 0);
+  assert.equal(await generate(root, { ...options, ask: answers([...details, ...context, "yes", "no"]) }), false);
   assert.equal(requests, 1);
   assert.equal(existsSync(path.join(root, "qa-tests", details[0])), false);
 });
